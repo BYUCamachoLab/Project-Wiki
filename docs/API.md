@@ -59,6 +59,11 @@ Page objects look like:
 
 ### Notes
 
+- **Line endings.** `md` is returned exactly as stored, which is CRLF for pages
+  saved in the browser. On `PUT` and append, the server converts your markdown to
+  the page's existing line-ending style, so history shows only the lines you
+  changed. You can send either LF or CRLF.
+
 - **No lost edits.** `PUT` needs the `current_version` you read. If someone saved
   in between, you get `409` with the new `current_version`; re-read, merge, retry.
 - **Creating pages.** `409` on create means the title exists. Pages auto-created

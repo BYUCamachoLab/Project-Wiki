@@ -134,6 +134,18 @@ def _get_md(data, key='md', required=True):
     return md.replace('\r\n', '\n')
 
 
+def _match_line_endings(md, existing):
+    """Return LF-normalized `md` in the line-ending style of `existing`.
+
+    Pages saved from the browser editor are stored with CRLF (HTML form
+    submissions use CRLF). Page history stores a diff per version, so
+    switching a page's line endings would record every line as changed.
+    """
+    if existing and '\r\n' in existing:
+        return md.replace('\n', '\r\n')
+    return md
+
+
 def _valid_title(title):
     if not isinstance(title, str) or not title.strip():
         raise ApiError(400, 'Missing "title".')
@@ -313,7 +325,7 @@ def replace_page(group, page_id):
         if page.current_version != base_version:
             raise ApiError(409, 'Page changed since you read it.',
                            current_version=page.current_version)
-        save_page_content(group, page, md)
+        save_page_content(group, page, _match_line_endings(md, page.md))
         page.reload()
         return jsonify(_page_full(group, page))
 
@@ -330,8 +342,9 @@ def append_page(group, page_id):
 
     with switch_db(WikiPage, group) as _WikiPage:
         page = _load_page(_WikiPage, page_id, 'html', 'comments')
-        current = (page.md or '').rstrip('\n')
+        current = (page.md or '').replace('\r\n', '\n').rstrip('\n')
         new_md = (current + '\n\n' + md) if current else md
+        new_md = _match_line_endings(new_md, page.md)
         if len(new_md) > MAX_MD_CHARS:
             raise ApiError(413, 'Resulting page would exceed {} characters.'.format(MAX_MD_CHARS))
         save_page_content(group, page, new_md)
