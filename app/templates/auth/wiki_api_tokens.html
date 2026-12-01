@@ -1,0 +1,88 @@
+{% extends 'layout.html' %}
+
+{% block pageheader %}
+<span class="navbar-brand">API tokens</span>
+{% endblock %}
+
+{% block content %}
+<div style="max-width:760px;">
+    <p>
+        API tokens let scripts and AI assistants (such as the lab's Claude Code
+        skills) search and edit this wiki <strong>as you</strong>. A token can never
+        do more than your account can. Treat it like a password: keep it in an
+        environment variable or a local config file, never in a git repo or a
+        wiki page.
+    </p>
+
+    {% with messages = get_flashed_messages() %}
+        {% for message in messages %}
+        <div class="alert alert-info alert-dismissable">
+            <a href="#" class="close" data-dismiss="alert" aria-label="close">&times;</a>
+            {{ message }}
+        </div>
+        {% endfor %}
+    {% endwith %}
+
+    {% if new_token %}
+    <div class="alert alert-success">
+        <p><strong>Your new token.</strong> Copy it now; it will not be shown again.</p>
+        <pre style="white-space:pre-wrap; word-break:break-all; user-select:all;"><code>{{ new_token }}</code></pre>
+        <p class="mb-1">To use it with the lab Claude Code skills, set these environment variables:</p>
+        <pre class="mb-0"><code>LABWIKI_URL={{ api_base }}
+LABWIKI_GROUP={{ group }}
+LABWIKI_TOKEN=&lt;the token above&gt;</code></pre>
+    </div>
+    {% endif %}
+
+    <h4 class="mt-4">Create a token</h4>
+    <form method="POST">
+        {{ form.hidden_tag() }}
+        {% for field in [form.label, form.scope, form.expires_days] %}
+        {% for error in field.errors %}
+        <div class="alert alert-danger">{{ error }}</div>
+        {% endfor %}
+        <div class="form-group row">
+            {{ field.label(class="col-sm-3 col-form-label") }}
+            <div class="col-sm-9">{{ field(class="form-control") }}</div>
+        </div>
+        {% endfor %}
+        <div class="form-group row">
+            <div class="offset-sm-3 col-sm-9">{{ form.submit(class="btn btn-primary") }}</div>
+        </div>
+    </form>
+
+    <h4 class="mt-4">Your tokens</h4>
+    {% if tokens %}
+    <table class="table table-sm">
+        <thead>
+            <tr><th>Label</th><th>Token</th><th>Access</th><th>Created</th><th>Last used</th><th>Expires</th><th></th></tr>
+        </thead>
+        <tbody>
+        {% for t in tokens %}
+            {% set expired = t.expires_on and t.expires_on < now %}
+            <tr {% if t.revoked or expired %}class="text-muted"{% endif %}>
+                <td>{{ t.label }}</td>
+                <td><code>{{ t.prefix }}…</code></td>
+                <td>{{ t.scope }}</td>
+                <td>{{ t.created_on.strftime('%Y-%m-%d') }}</td>
+                <td>{{ t.last_used_on.strftime('%Y-%m-%d %H:%M') if t.last_used_on else 'never' }}</td>
+                <td>{{ t.expires_on.strftime('%Y-%m-%d') if t.expires_on else 'never' }}</td>
+                <td>
+                    {% if t.revoked %}revoked
+                    {% elif expired %}expired
+                    {% else %}
+                    <form method="POST" action="{{ url_for('auth.wiki_api_token_revoke', group=group, token_id=t.id) }}" style="display:inline;">
+                        {{ revoke_form.hidden_tag() }}
+                        {{ revoke_form.submit(class="btn btn-sm btn-outline-danger") }}
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>You have no tokens yet.</p>
+    {% endif %}
+</div>
+{% endblock %}

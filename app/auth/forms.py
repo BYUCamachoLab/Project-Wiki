@@ -1,6 +1,31 @@
 from flask_wtf import FlaskForm
-from wtforms import StringField, PasswordField, BooleanField, SubmitField
-from wtforms.validators import DataRequired
+from wtforms import StringField, PasswordField, BooleanField, SubmitField, SelectField
+from wtforms.validators import DataRequired, Length
+
+
+class ApiTokenForm(FlaskForm):
+    label = StringField(
+        'Label',
+        validators=[DataRequired('Give the token a name, e.g. "laptop - Claude Code".'),
+                    Length(max=100)]
+    )
+    scope = SelectField(
+        'Access',
+        choices=[('read', 'Read only (search and read pages)'),
+                 ('write', 'Read and write (create and edit pages)')],
+        default='read'
+    )
+    expires_days = SelectField(
+        'Expires',
+        choices=[('30', 'In 30 days'), ('90', 'In 90 days'),
+                 ('365', 'In 1 year'), ('0', 'Never')],
+        default='365'
+    )
+    submit = SubmitField('Create token')
+
+
+class RevokeTokenForm(FlaskForm):
+    submit = SubmitField('Revoke')
 
 
 class LoginForm(FlaskForm):

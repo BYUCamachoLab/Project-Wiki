@@ -109,5 +109,50 @@ def create_admin():
              password_hash=wiki_pwd.hash(app.config['ADMIN_PASSWORD']),
              permissions={'super': 0xff}).save()
 
+@manager.option('-u', '--user', dest='user', required=True, help='Username that owns the token')
+@manager.option('-l', '--label', dest='label', default='', help='Description, e.g. "lab-skills CI"')
+@manager.option('-s', '--scope', dest='scope', default='read', choices=['read', 'write'])
+@manager.option('-d', '--days', dest='days', type=int, default=365, help='Days until expiry; 0 = never')
+def create_token(user, label, scope, days):
+    """Issue an API token for a user and print it once."""
+    from datetime import datetime, timedelta
+    from app.models import WikiApiToken
+    if WikiUser.objects(name=user).first() is None:
+        print('No such user: {}'.format(user))
+        return
+    expires_on = datetime.now() + timedelta(days=days) if days else None
+    doc, plaintext = WikiApiToken.issue(user, label=label, scope=scope, expires_on=expires_on)
+    print('Token for {} ({}, expires {}):'.format(user, scope, expires_on or 'never'))
+    print(plaintext)
+
+
+@manager.option('-u', '--user', dest='user', default=None, help='Only this user')
+def list_tokens(user):
+    """List API tokens (never prints the token itself)."""
+    from app.models import WikiApiToken
+    qs = WikiApiToken.objects(user_name=user) if user else WikiApiToken.objects
+    for t in qs.order_by('user_name', '-created_on'):
+        state = 'revoked' if t.revoked else 'active'
+        print('{id}  {user:<16} {prefix}...  {scope:<5}  {state:<7}  last used {used}  "{label}"'.format(
+            id=t.id, user=t.user_name, prefix=t.prefix, scope=t.scope, state=state,
+            used=t.last_used_on.strftime('%Y-%m-%d') if t.last_used_on else 'never',
+            label=t.label or ''))
+
+
+@manager.option('-i', '--id', dest='token_id', default=None, help='Token id (from list_tokens)')
+@manager.option('-u', '--user', dest='user', default=None, help='Revoke all of this user\'s tokens')
+def revoke_token(token_id, user):
+    """Revoke one token by id, or all tokens of a user."""
+    from app.models import WikiApiToken
+    if token_id:
+        n = WikiApiToken.objects(id=token_id).update(set__revoked=True)
+    elif user:
+        n = WikiApiToken.objects(user_name=user, revoked=False).update(set__revoked=True)
+    else:
+        print('Pass --id or --user.')
+        return
+    print('Revoked {} token(s).'.format(n))
+
+
 if __name__ == '__main__':
     manager.run()

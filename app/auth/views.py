@@ -5,8 +5,55 @@ from . import auth
 from ..main.views import wiki_render_template
 from .. import wiki_pwd
 from ..decorators import super_required, guest_required
-from ..models import WikiUser, WikiGroup, WikiLoginRecord
-from .forms import LoginForm, ChangePwdForm
+from datetime import datetime, timedelta
+from bson import ObjectId
+from ..models import WikiUser, WikiGroup, WikiLoginRecord, WikiApiToken
+from .forms import LoginForm, ChangePwdForm, ApiTokenForm, RevokeTokenForm
+
+MAX_ACTIVE_TOKENS_PER_USER = 10
+
+
+@auth.route('/<group>/api-tokens', methods=['GET', 'POST'])
+@guest_required
+def wiki_api_tokens(group):
+    """Let the logged-in user create, list and revoke their personal API tokens.
+    The plaintext token is rendered once, in the response to the create POST."""
+    form = ApiTokenForm()
+    new_token = None
+    if form.validate_on_submit():
+        active = WikiApiToken.objects(user_name=current_user.name, revoked=False).count()
+        if active >= MAX_ACTIVE_TOKENS_PER_USER:
+            flash('You already have {} active tokens. Revoke one first.'
+                  .format(MAX_ACTIVE_TOKENS_PER_USER))
+        else:
+            days = int(form.expires_days.data)
+            expires_on = datetime.now() + timedelta(days=days) if days else None
+            _, new_token = WikiApiToken.issue(current_user.name,
+                                              label=form.label.data.strip(),
+                                              scope=form.scope.data,
+                                              expires_on=expires_on)
+            form = ApiTokenForm(formdata=None)
+
+    tokens = WikiApiToken.objects(user_name=current_user.name).order_by('-created_on')
+    return wiki_render_template('auth/wiki_api_tokens.html',
+                                group=group,
+                                form=form,
+                                revoke_form=RevokeTokenForm(),
+                                tokens=tokens,
+                                new_token=new_token,
+                                api_base=url_for('api.me', _external=True)[:-len('/me')],
+                                now=datetime.now())
+
+
+@auth.route('/<group>/api-tokens/<token_id>/revoke', methods=['POST'])
+@guest_required
+def wiki_api_token_revoke(group, token_id):
+    form = RevokeTokenForm()
+    if form.validate_on_submit() and ObjectId.is_valid(token_id):
+        n = WikiApiToken.objects(id=token_id, user_name=current_user.name)\
+            .update(set__revoked=True)
+        flash('Token revoked.' if n else 'Token not found.')
+    return redirect(url_for('.wiki_api_tokens', group=group))
 
 
 @auth.route('/super-login', methods=['GET', 'POST'])

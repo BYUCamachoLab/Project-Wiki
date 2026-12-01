@@ -1,5 +1,7 @@
 from collections import OrderedDict
 from datetime import datetime
+import hashlib
+import secrets
 from flask_login import UserMixin, AnonymousUserMixin, current_user
 from mongoengine.context_managers import switch_db
 from markdown.util import etree
@@ -396,6 +398,89 @@ class WikiGroup(db.Document):
     active = db.BooleanField()
 
     meta = {'collection': 'wiki_group'}
+
+
+class WikiApiToken(db.Document):
+    """Personal API tokens used to access `/api/v1/...` endpoints.
+
+    Only a SHA-256 hash of the token is stored; the plaintext token is shown
+    to the user exactly once, when it is created. Tokens are high-entropy
+    random strings, so a fast hash is sufficient (unlike passwords).
+
+    A token acts as its owner, limited by `scope`:
+        read:  READ permission only, even if the owner can write.
+        write: READ and WRITE, if the owner has them in the group.
+    The token never grants more than the owner's current role, so demoting
+    or removing a user immediately limits their tokens too.
+
+    :param user_name: username of the token's owner
+    :param label: user-supplied description, e.g. "laptop claude code"
+    :param token_hash: hex SHA-256 of the plaintext token
+    :param prefix: first characters of the token, for display only
+    :param scope: `read` or `write`
+    :param expires_on: optional expiry time; None means no expiry
+    :param revoked: revoked tokens are rejected but kept for the audit trail
+    """
+    TOKEN_PREFIX = 'pw_'
+    SCOPES = ('read', 'write')
+
+    user_name = db.StringField(required=True)
+    label = db.StringField(max_length=100)
+    token_hash = db.StringField(required=True, unique=True)
+    prefix = db.StringField()
+    scope = db.StringField(choices=SCOPES, default='read')
+    created_on = db.DateTimeField(default=datetime.now)
+    last_used_on = db.DateTimeField()
+    expires_on = db.DateTimeField()
+    revoked = db.BooleanField(default=False)
+
+    meta = {
+        'collection': 'wiki_api_token',
+        'indexes': ['user_name'],
+    }
+
+    def __repr__(self):
+        return '<ApiToken {} {}...>'.format(self.user_name, self.prefix)
+
+    @staticmethod
+    def hash_token(token):
+        return hashlib.sha256(token.encode('utf-8')).hexdigest()
+
+    @classmethod
+    def issue(cls, user_name, label='', scope='read', expires_on=None):
+        """Create a token. Returns `(token_doc, plaintext_token)`."""
+        if scope not in cls.SCOPES:
+            raise ValueError('scope must be one of {}'.format(cls.SCOPES))
+        plaintext = cls.TOKEN_PREFIX + secrets.token_urlsafe(32)
+        doc = cls(user_name=user_name,
+                  label=label,
+                  token_hash=cls.hash_token(plaintext),
+                  prefix=plaintext[:len(cls.TOKEN_PREFIX) + 6],
+                  scope=scope,
+                  expires_on=expires_on).save()
+        return doc, plaintext
+
+    @classmethod
+    def authenticate(cls, plaintext):
+        """Return `(owner WikiUser, token doc)` for a valid token, else `(None, None)`."""
+        if not plaintext or not plaintext.startswith(cls.TOKEN_PREFIX):
+            return None, None
+        doc = cls.objects(token_hash=cls.hash_token(plaintext)).first()
+        if doc is None or doc.revoked:
+            return None, None
+        if doc.expires_on is not None and doc.expires_on < datetime.now():
+            return None, None
+        user = WikiUser.objects(name=doc.user_name).first()
+        if user is None:
+            return None, None
+        doc.update(set__last_used_on=datetime.now())
+        return user, doc
+
+    def allows(self, permission):
+        """Whether this token's scope allows `permission` (owner role is checked separately)."""
+        if self.scope == 'write':
+            return (permission & ~(Permission.READ | Permission.WRITE)) == 0
+        return (permission & ~Permission.READ) == 0
 
 
 class WikiLoginRecord(db.Document):
