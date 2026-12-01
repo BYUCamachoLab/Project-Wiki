@@ -54,5 +54,8 @@ def create_app():
 
     from .auth import auth as auth_blueprint
     app.register_blueprint(auth_blueprint)
-    
+
+    from .api import api as api_blueprint
+    app.register_blueprint(api_blueprint)
+
     return app

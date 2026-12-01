@@ -205,6 +205,44 @@ def wiki_page(group, page_id):
 href_prog = re.compile(r'\/(.+?)\/([0-9a-f]{24})\/page(#.*)?')
 
 
+def save_page_content(group, page, md):
+    """Render `md`, save it as the new content of `page`, and keep page
+    references, file references and the page tree in sync.
+
+    Shared by the HTML edit form and the JSON API. `page` must be a WikiPage
+    loaded from `group`'s database (with `md` and `refs` fields).
+    """
+    with switch_db(WikiPage, group) as _WikiPage:
+        # Capture old refs before processing (None-guard for deleted pages)
+        old_ref_ids = {str(r.id) for r in (page.refs or []) if r is not None}
+
+        toc, html = wiki_md(group, md)
+        page.update_content(group, md, html, toc)
+
+        # Make sure wiki page references using raw html are also kept track of.
+        soup = BeautifulSoup(md, 'html.parser')
+        hrefs = [a['href'] for a in soup.find_all('a', class_='wiki-page')]
+        for href in hrefs:
+            m = href_prog.fullmatch(href)
+            try:
+                href_group, href_page_id = m.group(1), m.group(2)
+                assert group == href_group
+                href_page = _WikiPage.objects(id=href_page_id).only('id').first()
+                if href_page:
+                    wiki_md.wiki_refs.append(href_page)
+            except (AttributeError, AssertionError):
+                pass
+
+        _WikiPage.objects(id=page.id).update(set__refs=wiki_md.wiki_refs,
+                                             set__files=wiki_md.wiki_files)
+
+        # Add newly linked pages as children of this page in the tree
+        new_ref_ids = {str(r.id) for r in wiki_md.wiki_refs}
+        added_ids = new_ref_ids - old_ref_ids
+        if added_ids:
+            _add_pages_to_tree(group, str(page.id), added_ids)
+
+
 @main.route('/<group>/<page_id>/edit', methods=['GET', 'POST'])
 @user_required
 def wiki_page_edit(group, page_id):
@@ -215,35 +253,7 @@ def wiki_page_edit(group, page_id):
 
         if form.validate_on_submit():
             if form.current_version.data == page.current_version:
-                # Capture old refs before processing (None-guard for deleted pages)
-                old_ref_ids = {str(r.id) for r in (page.refs or []) if r is not None}
-
-                toc, html = wiki_md(group, form.textArea.data)
-                page.update_content(group, form.textArea.data, html, toc)
-
-                # Make sure wiki page references using raw html are also kept track of.
-                soup = BeautifulSoup(form.textArea.data, 'html.parser')
-                hrefs = [a['href'] for a in soup.find_all('a', class_='wiki-page')]
-                for href in hrefs:
-                    m = href_prog.fullmatch(href)
-                    try:
-                        href_group, href_page_id = m.group(1), m.group(2)
-                        assert group == href_group
-                        href_page = _WikiPage.objects(id=href_page_id).only('id').first()
-                        if href_page:
-                            wiki_md.wiki_refs.append(href_page)
-                    except (AttributeError, AssertionError):
-                        pass
-
-                _WikiPage.objects(id=page.id).update(set__refs=wiki_md.wiki_refs,
-                                                     set__files=wiki_md.wiki_files)
-
-                # Add newly linked pages as children of this page in the tree
-                new_ref_ids = {str(r.id) for r in wiki_md.wiki_refs}
-                added_ids = new_ref_ids - old_ref_ids
-                if added_ids:
-                    _add_pages_to_tree(group, str(page.id), added_ids)
-
+                save_page_content(group, page, form.textArea.data)
                 return redirect(url_for('.wiki_page', group=group, page_id=page_id))
             else:
                 flash('Other changes have been made to this '

@@ -222,6 +222,9 @@
                             <a class="dropdown-item" href="{{ url_for('main.wiki_structure', group=group) }}">Structure</a>
                             <a class="dropdown-item" href="{{ url_for('admin.wiki_group_admin', group=group) }}">Manage</a>
                             {% endif %}
+                            {% if current_user.belong_to(group) or current_user.is_super_admin() %}
+                            <a class="dropdown-item" href="{{ url_for('auth.wiki_api_tokens', group=group) }}">API tokens</a>
+                            {% endif %}
                             <a class="dropdown-item" href="{{ url_for('auth.wiki_group_logout', group=group) }}">Log out</a>
                         </div>
                     </li>

@@ -33,11 +33,14 @@ There are no automated tests in this project.
 
 ### Blueprint Structure
 
-Three Flask blueprints, each in `app/<name>/views.py`:
+Four Flask blueprints, each in `app/<name>/views.py`:
 
-- **`auth`** — Login, logout, registration, password reset
+- **`auth`** — Login, logout, registration, password reset, personal API tokens (`/<group>/api-tokens`)
 - **`main`** — Core wiki: page view/edit/history, search, file uploads, comments
 - **`admin`** — Group management, user management, super-admin functions
+- **`api`** — JSON API under `/api/v1` (see `docs/API.md`). Auth is `Authorization: Bearer pw_...` only (session cookies are ignored, so no CSRF exposure); `token_required` sets `current_user` per request without a session. Effective permission = owner's group role AND token scope (`WikiApiToken.allows`). Page writes go through `main.views.save_page_content()`, the same helper the HTML editor uses, so refs/files/page-tree stay in sync.
+
+`WikiApiToken` (global DB, collection `wiki_api_token`) stores only a SHA-256 hash of each token. Manage from the server with `python manage.py create_token|list_tokens|revoke_token`.
 
 URL pattern: `/<group_slug>/<action>` for all wiki operations.
 

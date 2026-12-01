@@ -21,6 +21,10 @@ A self-hosted, multi-user collaborative wiki for research teams. Inspired by the
 - Full-text search across titles, content, and comments
 - File uploads attachable to any page
 
+**Automation**
+- JSON API (search, read, create, edit, append) for scripts and AI assistants. See [docs/API.md](docs/API.md)
+- Personal API tokens, read-only or read/write, created under **Wiki → API tokens** and limited to the owner's role
+
 **Access control**
 
 | Role | Capabilities |
